@@ -2,7 +2,7 @@ prefix: "<white>Fun</white><aqua>Auction</aqua> <dark_gray>»</dark_gray> <white
 messages:
   no-permission: "<red>You do not have permission."
   player-only: "<red>This command is only available to players."
-  usage: "<gray>Use /ah, /ah sell <price>, /ah listings, /ah history."
+  usage: "<gray>Use /ah, /ah sell <price>, /ah search <term>, /ah category <name>, /ah listings, /ah history."
   invalid-price: "<red>Enter a valid positive price."
   hand-empty: "<red>Hold the item you want to list in your main hand."
   listed: "<green>Listing created for <gold><price></gold>."
