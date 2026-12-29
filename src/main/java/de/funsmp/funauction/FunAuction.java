@@ -191,6 +191,7 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
         String[] parts=query.split("::",2);
         String category=parts.length>0?parts[0]:"all";
         String search=parts.length>1?parts[1]:"";
+        int pageSize=size-9;
         String categorySql="";
         if(!category.equalsIgnoreCase("all")) {
             List<String> configured=getConfig().getStringList("categories."+category);
@@ -200,8 +201,8 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
         }
         try {
             String where="status='ACTIVE' AND expires>?"+categorySql+(search.isBlank()?"":" AND lower(seller_name || ' ' || id || ' ' || material) LIKE ?");
-            List<Listing> list=loadListings(where,"created DESC",45,page*45,search.isBlank()?new Object[]{System.currentTimeMillis()}:new Object[]{System.currentTimeMillis(),"%"+search.toLowerCase(Locale.ROOT)+"%"});
-            for(int i=0;i<list.size() && i<45 && i<size-9;i++) inv.setItem(i,listingIcon(list.get(i)));
+            List<Listing> list=loadListings(where,"created DESC",pageSize,page*pageSize,search.isBlank()?new Object[]{System.currentTimeMillis()}:new Object[]{System.currentTimeMillis(),"%"+search.toLowerCase(Locale.ROOT)+"%"});
+            for(int i=0;i<list.size() && i<pageSize;i++) inv.setItem(i,listingIcon(list.get(i)));
         } catch(Exception e){getLogger().warning("Listing query failed: "+e.getMessage());}
         nav(inv,size,page,"main",query);
         inv.setItem(size-7,button(Material.COMPASS,"<aqua>Categories","categories"));
