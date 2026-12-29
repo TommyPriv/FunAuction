@@ -275,8 +275,8 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
     @EventHandler public void onClick(InventoryClickEvent event) {
         if(!(event.getWhoClicked() instanceof Player p))return;
         View view=views.get(p.getUniqueId()); if(view==null)return;
-        if(event.getView().getTopInventory()!=event.getClickedInventory() && event.getClickedInventory()!=null)return;
-        event.setCancelled(true); if(event.getClickedInventory()==null)return;
+        event.setCancelled(true);
+        if(event.getClickedInventory()==null || event.getClickedInventory()!=event.getView().getTopInventory())return;
         int slot=event.getRawSlot(); if(slot<0||slot>=event.getView().getTopInventory().getSize())return;
         ItemStack clicked=event.getCurrentItem(); if(clicked==null||clicked.getType().isAir())return;
         ItemMeta meta=clicked.getItemMeta();
