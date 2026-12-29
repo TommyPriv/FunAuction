@@ -70,7 +70,8 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
             db = DriverManager.getConnection("jdbc:sqlite:" + path);
             try (Statement s = db.createStatement()) {
                 s.execute("PRAGMA journal_mode=WAL"); s.execute("PRAGMA foreign_keys=ON");
-                s.executeUpdate("CREATE TABLE IF NOT EXISTS listings(id INTEGER PRIMARY KEY AUTOINCREMENT,seller TEXT NOT NULL,seller_name TEXT NOT NULL,price REAL NOT NULL,item TEXT NOT NULL,created INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE')");
+                s.executeUpdate("CREATE TABLE IF NOT EXISTS listings(id INTEGER PRIMARY KEY AUTOINCREMENT,seller TEXT NOT NULL,seller_name TEXT NOT NULL,price REAL NOT NULL,item TEXT NOT NULL,material TEXT NOT NULL DEFAULT 'STONE',created INTEGER NOT NULL,expires INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'ACTIVE')");
+                try { s.executeUpdate("ALTER TABLE listings ADD COLUMN material TEXT NOT NULL DEFAULT 'STONE'"); } catch (SQLException ignored) { }
                 s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_listings_status_expiry ON listings(status,expires)");
                 s.executeUpdate("CREATE INDEX IF NOT EXISTS idx_listings_seller ON listings(seller,status)");
                 s.executeUpdate("CREATE TABLE IF NOT EXISTS transactions(id INTEGER PRIMARY KEY AUTOINCREMENT,listing_id INTEGER NOT NULL,buyer TEXT NOT NULL,seller TEXT NOT NULL,price REAL NOT NULL,item TEXT NOT NULL,created INTEGER NOT NULL)");
@@ -120,6 +121,17 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
                 try { price = Double.parseDouble(args[1]); } catch (NumberFormatException ex) { send(p, "invalid-price"); return true; }
                 createListing(p, price);
             }
+            case "search" -> {
+                if (!(sender instanceof Player p)) { send(sender, "player-only"); return true; }
+                if (!p.hasPermission("funauction.use")) { send(p, "no-permission"); return true; }
+                if (args.length < 2) { send(p, "usage"); return true; }
+                openMain(p,0,"all::"+String.join(" ",Arrays.copyOfRange(args,1,args.length)));
+            }
+            case "category" -> {
+                if (!(sender instanceof Player p)) { send(sender, "player-only"); return true; }
+                if (args.length != 2 || !getConfig().isConfigurationSection("categories."+args[1].toLowerCase(Locale.ROOT))) { send(p,"usage"); return true; }
+                openMain(p,0,args[1].toLowerCase(Locale.ROOT)+"::");
+            }
             case "listings" -> {
                 if (!(sender instanceof Player p)) { send(sender, "player-only"); return true; }
                 openOwn(p, 0);
@@ -147,8 +159,8 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
             if (countActive(p.getUniqueId()) >= getConfig().getInt("auction.max-listings-per-player", 10)) { send(p, "limit"); return; }
             String stored = serialize(hand);
             long now = System.currentTimeMillis(), expiry = now + getConfig().getLong("auction.duration-hours", 168) * 3_600_000L;
-            try (PreparedStatement ps = db.prepareStatement("INSERT INTO listings(seller,seller_name,price,item,created,expires,status) VALUES(?,?,?,?,?,?,'ACTIVE')")) {
-                ps.setString(1,p.getUniqueId().toString()); ps.setString(2,p.getName()); ps.setDouble(3,price); ps.setString(4,stored); ps.setLong(5,now); ps.setLong(6,expiry); ps.executeUpdate();
+            try (PreparedStatement ps = db.prepareStatement("INSERT INTO listings(seller,seller_name,price,item,material,created,expires,status) VALUES(?,?,?,?,?,?,?,'ACTIVE')")) {
+                ps.setString(1,p.getUniqueId().toString()); ps.setString(2,p.getName()); ps.setDouble(3,price); ps.setString(4,stored); ps.setString(5,hand.getType().name()); ps.setLong(6,now); ps.setLong(7,expiry); ps.executeUpdate();
             }
             p.getInventory().setItemInMainHand(null);
             send(p, "listed", Map.of("price", String.format(Locale.US, "%.2f", price)));
@@ -173,13 +185,54 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
         int rows=Math.max(3,Math.min(6,getConfig().getInt("gui.rows",6))), size=rows*9;
         Inventory inv=Bukkit.createInventory(null,size,MM.deserialize(getConfig().getString("gui.title","<white>Fun</white><aqua>Auction</aqua>")));
         fill(inv);
+        String[] parts=query.split("::",2);
+        String category=parts.length>0?parts[0]:"all";
+        String search=parts.length>1?parts[1]:"";
+        String categorySql="";
+        if(!category.equalsIgnoreCase("all")) {
+            List<String> configured=getConfig().getStringList("categories."+category);
+            List<String> valid=new ArrayList<>();
+            for(String raw:configured) { Material m=Material.matchMaterial(raw); if(m!=null && !m.isAir()) valid.add("'"+m.name()+"'"); }
+            categorySql=valid.isEmpty()?" AND 1=0":" AND material IN ("+String.join(",",valid)+")";
+        }
         try {
-            List<Listing> list=loadListings("status='ACTIVE' AND expires>?"+(query.isBlank()?"":" AND lower(seller_name || ' ' || id) LIKE ?"),"created DESC",45,page*45,query.isBlank()?new Object[]{System.currentTimeMillis()}:new Object[]{System.currentTimeMillis(),"%"+query.toLowerCase(Locale.ROOT)+"%"});
+            String where="status='ACTIVE' AND expires>?"+categorySql+(search.isBlank()?"":" AND lower(seller_name || ' ' || id || ' ' || material) LIKE ?");
+            List<Listing> list=loadListings(where,"created DESC",45,page*45,search.isBlank()?new Object[]{System.currentTimeMillis()}:new Object[]{System.currentTimeMillis(),"%"+search.toLowerCase(Locale.ROOT)+"%"});
             for(int i=0;i<list.size() && i<45 && i<size-9;i++) inv.setItem(i,listingIcon(list.get(i)));
         } catch(Exception e){getLogger().warning("Listing query failed: "+e.getMessage());}
         nav(inv,size,page,"main",query);
+        inv.setItem(size-7,button(Material.COMPASS,"<aqua>Categories","categories"));
         views.put(p.getUniqueId(),new View("main",page,query)); openedInventories.put(p.getUniqueId(),inv); p.openInventory(inv);
     }
+
+    private void openCategories(Player p,int page,String query) {
+        Inventory inv=Bukkit.createInventory(null,27,MM.deserialize("<white>Fun</white><aqua>Auction</aqua> <dark_gray>|</dark_gray> <white>Categories"));
+        String[] categories={"blocks","ores","equipment","farming"};
+        Material[] icons={Material.BRICKS,Material.DIAMOND,Material.DIAMOND_SWORD,Material.WHEAT};
+        for(int i=0;i<categories.length;i++) {
+            String category=categories[i];
+            inv.setItem(10+i*2,button(icons[i],"<aqua>"+capitalize(category)+" <gray>("+getConfig().getStringList("categories."+category).size()+")","category:"+category));
+        }
+        inv.setItem(22,button(Material.ARROW,"<yellow>Back","back"));
+        views.put(p.getUniqueId(),new View("categories",page,query)); openedInventories.put(p.getUniqueId(),inv); p.openInventory(inv);
+    }
+
+    private void openConfirmation(Player p,long id) {
+        try {
+            List<Listing> found=loadListings("id=? AND status='ACTIVE' AND expires>?","created DESC",1,0,id,System.currentTimeMillis());
+            if(found.isEmpty()){send(p,"unavailable");openMain(p,0,"");return;}
+            Listing listing=found.get(0);
+            Inventory inv=Bukkit.createInventory(null,27,MM.deserialize("<white>Fun</white><aqua>Auction</aqua> <dark_gray>|</dark_gray> <yellow>Confirm purchase"));
+            ItemStack preview=listing.item().clone(); ItemMeta pm=preview.getItemMeta();
+            pm.lore(List.of(MM.deserialize("<gray>Seller: <white>"+listing.sellerName()),MM.deserialize("<gray>Price: <gold>"+String.format(Locale.US,"%.2f",listing.price()))));
+            preview.setItemMeta(pm); inv.setItem(13,preview);
+            inv.setItem(11,button(Material.LIME_CONCRETE,"<green>Confirm purchase","confirm-buy"));
+            inv.setItem(15,button(Material.RED_CONCRETE,"<red>Cancel","cancel-buy"));
+            views.put(p.getUniqueId(),new View("confirm",0,Long.toString(id))); openedInventories.put(p.getUniqueId(),inv); p.openInventory(inv);
+        } catch(Exception e){getLogger().warning("Could not open purchase confirmation: "+e.getMessage());send(p,"unavailable");}
+    }
+
+    private String capitalize(String value){return value.substring(0,1).toUpperCase(Locale.ROOT)+value.substring(1);}
     private void openOwn(Player p,int page) {
         int size=54; Inventory inv=Bukkit.createInventory(null,size,MM.deserialize("<white>Fun</white><aqua>Auction</aqua> <dark_gray>|</dark_gray> <white>My listings"));
         fill(inv);
@@ -225,12 +278,21 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
         ItemStack clicked=event.getCurrentItem(); if(clicked==null||clicked.getType().isAir())return;
         ItemMeta meta=clicked.getItemMeta();
         String action=meta.getPersistentDataContainer().get(new NamespacedKey(this,"action"),PersistentDataType.STRING);
-        if(action!=null){if(action.equals("close")){p.closeInventory();return;} if(action.equals("next")){render(p,view,view.page()+1);return;} if(action.equals("prev")){render(p,view,Math.max(0,view.page()-1));return;}}
+        if(action!=null){
+            if(action.equals("close")){p.closeInventory();return;}
+            if(action.equals("next")){render(p,view,view.page()+1);return;}
+            if(action.equals("prev")){render(p,view,Math.max(0,view.page()-1));return;}
+            if(action.equals("categories")){openCategories(p,view.page(),view.query());return;}
+            if(action.equals("back")){openMain(p,view.page(),view.query());return;}
+            if(action.startsWith("category:")){openMain(p,0,action.substring("category:".length())+"::");return;}
+            if(action.equals("confirm-buy") && view.type().equals("confirm")){try{purchase(p,Long.parseLong(view.query()));}catch(NumberFormatException ignored){}return;}
+            if(action.equals("cancel-buy") && view.type().equals("confirm")){openMain(p,0,"");return;}
+        }
         Long id=meta.getPersistentDataContainer().get(listingKey,PersistentDataType.LONG);
-        if(id!=null && view.type().equals("main")) purchase(p,id);
+        if(id!=null && view.type().equals("main")) openConfirmation(p,id);
         else if(id!=null && view.type().equals("own")) cancelListing(p,id);
     }
-    private void render(Player p,View v,int page){switch(v.type()){case "main"->openMain(p,page,v.query());case "own"->openOwn(p,page);case "history"->openHistory(p,page);}}
+    private void render(Player p,View v,int page){switch(v.type()){case "main"->openMain(p,page,v.query());case "own"->openOwn(p,page);case "history"->openHistory(p,page);case "categories"->openCategories(p,page,v.query());}}
     @EventHandler public void onDrag(InventoryDragEvent e){if(e.getWhoClicked() instanceof Player p && views.containsKey(p.getUniqueId())) e.setCancelled(true);}
     @EventHandler public void onClose(InventoryCloseEvent e){if(e.getPlayer() instanceof Player p && openedInventories.get(p.getUniqueId())==e.getInventory()){openedInventories.remove(p.getUniqueId());views.remove(p.getUniqueId());}}
 
