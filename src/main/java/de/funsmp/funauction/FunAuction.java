@@ -244,7 +244,7 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
         fill(inv);
         try(PreparedStatement ps=db.prepareStatement("SELECT item,price,created FROM transactions WHERE buyer=? ORDER BY created DESC LIMIT 45 OFFSET ?")){
             ps.setString(1,p.getUniqueId().toString());ps.setInt(2,page*45);
-            try(ResultSet rs=ps.executeQuery()){int i=0;while(rs.next()&&i<45){ItemStack item=deserialize(rs.getString(1));ItemMeta meta=item.getItemMeta();List<Component> lore=new ArrayList<>();lore.add(MM.deserialize("<gray>Paid: <gold>"+String.format(Locale.US,"%.2f",rs.getDouble(2))));lore.add(MM.deserialize("<gray>Purchased: <white>"+new Date(rs.getLong(3))));meta.lore(lore);item.setItemMeta(meta);inv.setItem(i++,item);}}
+            try(ResultSet rs=ps.executeQuery()){int i=0;while(rs.next()&&i<45){ItemStack item=deserialize(rs.getString(1));ItemMeta meta=item.getItemMeta();List<Component> lore=new ArrayList<>();lore.add(MM.deserialize("<gray>Paid: <gold>"+String.format(Locale.US,"%.2f",rs.getDouble(2))));lore.add(MM.deserialize("<gray>Purchased: <white>"+new java.util.Date(rs.getLong(3))));meta.lore(lore);item.setItemMeta(meta);inv.setItem(i++,item);}}
         }catch(Exception e){getLogger().warning(e.getMessage());}
         nav(inv,54,page,"history","");views.put(p.getUniqueId(),new View("history",page,""));openedInventories.put(p.getUniqueId(),inv);p.openInventory(inv);
     }
@@ -264,7 +264,7 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
         List<Component> lore=meta.lore()==null?new ArrayList<>():new ArrayList<>(meta.lore());
         lore.add(MM.deserialize("<gray>Seller: <white>"+listing.sellerName()));
         lore.add(MM.deserialize("<gray>Price: <gold>"+String.format(Locale.US,"%.2f",listing.price())));
-        lore.add(MM.deserialize("<gray>Expires: <white>"+new Date(listing.expires())));
+        lore.add(MM.deserialize("<gray>Expires: <white>"+new java.util.Date(listing.expires())));
         lore.add(MM.deserialize("<yellow>Click to purchase"));
         meta.lore(lore);meta.getPersistentDataContainer().set(listingKey,PersistentDataType.LONG,listing.id());item.setItemMeta(meta);return item;
     }
