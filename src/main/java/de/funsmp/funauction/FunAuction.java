@@ -301,6 +301,8 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
 
     private void purchase(Player buyer,long id) {
         if(economy==null){send(buyer,"economy");return;} if(!busy.add(buyer.getUniqueId()))return;
+        boolean withdrawn=false, committed=false;
+        double chargedAmount=0.0;
         try {
             db.setAutoCommit(false);
             Listing listing;
@@ -311,25 +313,42 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
             try(PreparedStatement ps=db.prepareStatement("UPDATE listings SET status='SOLD' WHERE id=? AND status='ACTIVE'")){ps.setLong(1,id);if(ps.executeUpdate()!=1){db.rollback();send(buyer,"unavailable");return;}}
             double fee=Math.max(0,Math.min(100,getConfig().getDouble("auction.fee-percent",0)));
             double payout=listing.price()*(1.0-fee/100.0);
-            if(!economy.withdrawPlayer(buyer,listing.price()).transactionSuccess()){db.rollback();buyer.sendMessage(MM.deserialize(msg("unavailable")));return;}
+            var withdrawal=economy.withdrawPlayer(buyer,listing.price());
+            if(!withdrawal.transactionSuccess()){db.rollback();buyer.sendMessage(MM.deserialize(msg("unavailable")));return;}
+            withdrawn=true; chargedAmount=listing.price();
             String encoded=serialize(listing.item());
             try(PreparedStatement ps=db.prepareStatement("INSERT INTO transactions(listing_id,buyer,seller,price,item,created) VALUES(?,?,?,?,?,?)")){ps.setLong(1,id);ps.setString(2,buyer.getUniqueId().toString());ps.setString(3,listing.seller().toString());ps.setDouble(4,listing.price());ps.setString(5,encoded);ps.setLong(6,System.currentTimeMillis());ps.executeUpdate();}
             try(PreparedStatement ps=db.prepareStatement("INSERT INTO deliveries(player,item,reason,created) VALUES(?,?,?,?)")){ps.setString(1,buyer.getUniqueId().toString());ps.setString(2,encoded);ps.setString(3,"purchase");ps.setLong(4,System.currentTimeMillis());ps.executeUpdate();}
             db.commit();
+            committed=true;
             depositSeller(listing.seller(),payout);
             deliverPendingFor(buyer);
             send(buyer,"sold");
             openMain(buyer,0,"");
-        } catch(Exception e){try{db.rollback();}catch(SQLException ignored){}getLogger().severe("Purchase failed: "+e.getMessage());send(buyer,"unavailable");}
+        } catch(Exception e){
+            try{db.rollback();}catch(SQLException ignored){}
+            if(withdrawn && !committed) {
+                try {
+                    var refund=economy.depositPlayer(buyer,chargedAmount);
+                    if(!refund.transactionSuccess())getLogger().severe("CRITICAL: refund failed for "+buyer.getUniqueId()+" after purchase error; amount="+chargedAmount);
+                } catch(Exception refundError){getLogger().severe("CRITICAL: refund exception for "+buyer.getUniqueId()+": "+refundError.getMessage());}
+            }
+            getLogger().severe("Purchase failed: "+e.getMessage());send(buyer,"unavailable");
+        }
         finally{try{db.setAutoCommit(true);}catch(SQLException ignored){}busy.remove(buyer.getUniqueId());}
     }
     private void depositSeller(UUID seller,double amount) {
         if(economy==null)return;
         Player online=Bukkit.getPlayer(seller);
-        if(online!=null)economy.depositPlayer(online,amount);
-        else {
-            // Vault providers commonly support offline accounts; this avoids dropping proceeds.
-            economy.depositPlayer(Bukkit.getOfflinePlayer(seller),amount);
+        try {
+            var response=online!=null?economy.depositPlayer(online,amount):economy.depositPlayer(Bukkit.getOfflinePlayer(seller),amount);
+            if(!response.transactionSuccess()) {
+                getLogger().severe("Seller payout failed for "+seller+"; amount="+amount+"; reason="+response.errorMessage);
+                if(online!=null)online.sendMessage(MM.deserialize("<red>Your FunAuction sale payout failed. Please contact an administrator."));
+            }
+        } catch(Exception e) {
+            getLogger().severe("Seller payout exception for "+seller+"; amount="+amount+": "+e.getMessage());
+            if(online!=null)online.sendMessage(MM.deserialize("<red>Your FunAuction sale payout failed. Please contact an administrator."));
         }
     }
     private void cancelListing(Player p,long id) {
