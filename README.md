@@ -3,7 +3,7 @@
 FunAuction is a Paper auction-house plugin for FunSMP.
 
 ## Features
-- Browse active listings and purchase items through a server-side validated GUI.
+- Browse active listings, filter by category, search, and confirm purchases through server-side validated GUIs.
 - List held items with configurable prices, expiry and per-player limits.
 - Cancel your own active listings; expired/cancelled items are queued for delivery.
 - SQLite persistence for listings, purchase history and item deliveries.
@@ -26,6 +26,8 @@ FunAuction is a Paper auction-house plugin for FunSMP.
 |---|---|
 | `/ah` | Open the auction house |
 | `/ah sell <price>` | List the item in your main hand |
+| `/ah search <term>` | Search listings by seller, material or item type |
+| `/ah category <name>` | Open a configured category (`blocks`, `ores`, `equipment`, `farming`) |
 | `/ah listings` | Manage your active listings |
 | `/ah history` | View your purchases |
 | `/ah reload` | Reload configuration and messages |
