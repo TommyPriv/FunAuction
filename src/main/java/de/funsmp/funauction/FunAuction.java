@@ -12,6 +12,8 @@ import org.bukkit.event.*;
 import org.bukkit.event.inventory.*;
 import org.bukkit.inventory.*;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.util.io.BukkitObjectInputStream;
+import org.bukkit.util.io.BukkitObjectOutputStream;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -30,6 +32,7 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
     private static final MiniMessage MM = MiniMessage.miniMessage();
     private final Set<UUID> busy = ConcurrentHashMap.newKeySet();
     private final Map<UUID, View> views = new HashMap<>();
+    private final Map<UUID, Inventory> openedInventories = new HashMap<>();
     private Economy economy;
     private Connection db;
     private NamespacedKey listingKey;
@@ -56,7 +59,7 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
     }
 
     @Override public void onDisable() {
-        views.clear();
+        views.clear(); openedInventories.clear();
         if (db != null) try { db.close(); } catch (SQLException e) { getLogger().warning(e.getMessage()); }
     }
 
@@ -175,13 +178,13 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
             for(int i=0;i<list.size() && i<45 && i<size-9;i++) inv.setItem(i,listingIcon(list.get(i)));
         } catch(Exception e){getLogger().warning("Listing query failed: "+e.getMessage());}
         nav(inv,size,page,"main",query);
-        views.put(p.getUniqueId(),new View("main",page,query)); p.openInventory(inv);
+        views.put(p.getUniqueId(),new View("main",page,query)); openedInventories.put(p.getUniqueId(),inv); p.openInventory(inv);
     }
     private void openOwn(Player p,int page) {
         int size=54; Inventory inv=Bukkit.createInventory(null,size,MM.deserialize("<white>Fun</white><aqua>Auction</aqua> <dark_gray>|</dark_gray> <white>My listings"));
         fill(inv);
         try { List<Listing> list=loadListings("seller=? AND status='ACTIVE'","created DESC",45,page*45,p.getUniqueId().toString()); for(int i=0;i<list.size()&&i<45;i++) inv.setItem(i,listingIcon(list.get(i))); } catch(Exception e){getLogger().warning(e.getMessage());}
-        nav(inv,size,page,"own",""); views.put(p.getUniqueId(),new View("own",page,"")); p.openInventory(inv);
+        nav(inv,size,page,"own",""); views.put(p.getUniqueId(),new View("own",page,"")); openedInventories.put(p.getUniqueId(),inv); p.openInventory(inv);
     }
     private void openHistory(Player p,int page) {
         Inventory inv=Bukkit.createInventory(null,54,MM.deserialize("<white>Fun</white><aqua>Auction</aqua> <dark_gray>|</dark_gray> <white>History"));
@@ -190,7 +193,7 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
             ps.setString(1,p.getUniqueId().toString());ps.setInt(2,page*45);
             try(ResultSet rs=ps.executeQuery()){int i=0;while(rs.next()&&i<45){ItemStack item=deserialize(rs.getString(1));ItemMeta meta=item.getItemMeta();List<Component> lore=new ArrayList<>();lore.add(MM.deserialize("<gray>Paid: <gold>"+String.format(Locale.US,"%.2f",rs.getDouble(2))));lore.add(MM.deserialize("<gray>Purchased: <white>"+new Date(rs.getLong(3))));meta.lore(lore);item.setItemMeta(meta);inv.setItem(i++,item);}}
         }catch(Exception e){getLogger().warning(e.getMessage());}
-        nav(inv,54,page,"history","");views.put(p.getUniqueId(),new View("history",page,""));p.openInventory(inv);
+        nav(inv,54,page,"history","");views.put(p.getUniqueId(),new View("history",page,""));openedInventories.put(p.getUniqueId(),inv);p.openInventory(inv);
     }
     private void fill(Inventory inv) {
         Material material; try{material=Material.valueOf(getConfig().getString("gui.filler","BLACK_STAINED_GLASS_PANE"));}catch(Exception e){material=Material.BLACK_STAINED_GLASS_PANE;}
@@ -229,7 +232,7 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
     }
     private void render(Player p,View v,int page){switch(v.type()){case "main"->openMain(p,page,v.query());case "own"->openOwn(p,page);case "history"->openHistory(p,page);}}
     @EventHandler public void onDrag(InventoryDragEvent e){if(e.getWhoClicked() instanceof Player p && views.containsKey(p.getUniqueId())) e.setCancelled(true);}
-    @EventHandler public void onClose(InventoryCloseEvent e){if(e.getPlayer() instanceof Player p)views.remove(p.getUniqueId());}
+    @EventHandler public void onClose(InventoryCloseEvent e){if(e.getPlayer() instanceof Player p && openedInventories.get(p.getUniqueId())==e.getInventory()){openedInventories.remove(p.getUniqueId());views.remove(p.getUniqueId());}}
 
     private void purchase(Player buyer,long id) {
         if(economy==null){send(buyer,"economy");return;} if(!busy.add(buyer.getUniqueId()))return;
