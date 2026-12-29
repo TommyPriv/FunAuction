@@ -129,7 +129,7 @@ public final class FunAuction extends JavaPlugin implements Listener, CommandExe
             }
             case "category" -> {
                 if (!(sender instanceof Player p)) { send(sender, "player-only"); return true; }
-                if (args.length != 2 || !getConfig().isConfigurationSection("categories."+args[1].toLowerCase(Locale.ROOT))) { send(p,"usage"); return true; }
+                if (args.length != 2 || getConfig().getStringList("categories."+args[1].toLowerCase(Locale.ROOT)).isEmpty()) { send(p,"usage"); return true; }
                 openMain(p,0,args[1].toLowerCase(Locale.ROOT)+"::");
             }
             case "listings" -> {
