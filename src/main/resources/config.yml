@@ -1,0 +1,19 @@
+database:
+  file: auctions.db
+auction:
+  duration-hours: 168
+  max-listings-per-player: 10
+  fee-percent: 0.0
+  minimum-price: 0.01
+  allow-shulker-boxes: false
+  page-size: 45
+gui:
+  title: "<white>Fun</white><aqua>Auction</aqua>"
+  rows: 6
+  filler: BLACK_STAINED_GLASS_PANE
+  sounds: true
+categories:
+  blocks: [STONE, DIRT, COBBLESTONE, OAK_PLANKS, GLASS]
+  ores: [COAL, RAW_IRON, RAW_GOLD, RAW_COPPER, DIAMOND, EMERALD, ANCIENT_DEBRIS]
+  equipment: [DIAMOND_SWORD, DIAMOND_PICKAXE, IRON_CHESTPLATE, BOW, CROSSBOW]
+  farming: [WHEAT, CARROT, POTATO, APPLE, SUGAR_CANE]

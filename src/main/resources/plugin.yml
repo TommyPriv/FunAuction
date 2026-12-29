@@ -1,0 +1,16 @@
+name: FunAuction
+version: 1.0.0
+main: de.funsmp.funauction.FunAuction
+api-version: '26.4'
+depend: []
+softdepend: [Vault, floodgate, Geyser-Spigot]
+commands:
+  ah:
+    description: Opens the FunSMP auction house
+    usage: /ah [sell <price>|listings|history|reload]
+    aliases: [auction, auctionhouse]
+permissions:
+  funauction.use: {default: true}
+  funauction.sell: {default: true}
+  funauction.admin: {default: op}
+  funauction.admin.reload: {default: op}
